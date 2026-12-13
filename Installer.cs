@@ -3,6 +3,7 @@ using System.IO.Compression;
 namespace BlackmagicLauncher;
 static class Installer {
  public static async Task<int> Run(string file,Action<string> state,Func<bool> canStart){
+ if(OperatingSystem.IsMacOS())return await MacInstaller.Run(file,state,canStart);
  if(!OperatingSystem.IsWindows())throw new IOException("Installer-Start nur unter Windows.");
  string target=file;
  if(Path.GetExtension(file).Equals(".zip",StringComparison.OrdinalIgnoreCase)){

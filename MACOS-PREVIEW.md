@@ -1,0 +1,4 @@
+# macOS preview 0.5.7
+Apple Silicon arm64 only. macOS 27.2 is the user's test target, not a verified runner OS. App is ad-hoc signed, not notarized. The DMG opens a drag-to-Applications layout. Use normal macOS security controls; never disable Gatekeeper globally.
+
+Catalog uses macOS keys; download registration/terms remain on the official website. App detection is conservative and based on Blackmagic bundle identifiers and short version strings, not package receipts. DMG and ZIP open through macOS; user completes installation manually. Direct PKG requires signature and Gatekeeper assessment. No automatic uninstallation, firmware changes, or privileged execution. After opening installer, up to 120 seconds of version polling; no success or cleanup unless detected. UI, API compatibility, and install behavior require real-device testing. Intel build deferred.

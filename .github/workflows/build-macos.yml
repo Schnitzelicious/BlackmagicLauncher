@@ -1,0 +1,61 @@
+name: Build macOS ARM64 Preview
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish ARM64
+        run: dotnet publish BlackmagicLauncher.csproj -c Release -r osx-arm64 --self-contained true -p:PublishTrimmed=false -o publish
+      - name: Assemble app and DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="stage/BlackmagicLauncher.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp -R publish/. "$APP/Contents/MacOS/"
+          chmod +x "$APP/Contents/MacOS/BlackmagicLauncher"
+          mkdir -p AppIcon.iconset
+          for n in 16 32 128 256 512; do
+            sips -z "$n" "$n" Assets/launcher.png --out "AppIcon.iconset/icon_${n}x${n}.png"
+            sips -z "$((n*2))" "$((n*2))" Assets/launcher.png --out "AppIcon.iconset/icon_${n}x${n}@2x.png"
+          done
+          iconutil -c icns AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>BlackmagicLauncher</string>
+          <key>CFBundleIdentifier</key><string>com.schnitzelicious.blackmagiclauncher</string>
+          <key>CFBundleName</key><string>Blackmagic Launcher</string>
+          <key>CFBundleDisplayName</key><string>Blackmagic Launcher</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>0.5.7</string>
+          <key>CFBundleVersion</key><string>57</string>
+          <key>CFBundleIconFile</key><string>AppIcon</string>
+          <key>LSMinimumSystemVersion</key><string>13.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint "$APP/Contents/Info.plist"
+          file "$APP/Contents/MacOS/BlackmagicLauncher"
+          lipo -verify_arch arm64 "$APP/Contents/MacOS/BlackmagicLauncher"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ln -s /Applications stage/Applications
+          hdiutil create -volname "Blackmagic Launcher" -srcfolder stage -format UDZO -ov BlackmagicLauncher-macOS-arm64.dmg
+          hdiutil verify BlackmagicLauncher-macOS-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlackmagicLauncher-macOS-arm64
+          path: BlackmagicLauncher-macOS-arm64.dmg
+          if-no-files-found: error
+          retention-days: 30
