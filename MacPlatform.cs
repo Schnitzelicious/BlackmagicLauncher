@@ -107,7 +107,7 @@ static class MacInstaller {
  var entries=archive.Entries.Where(e=>!e.FullName.StartsWith("__MACOSX/",StringComparison.Ordinal)&&!string.IsNullOrEmpty(e.Name)&&new[]{".dmg",".pkg"}.Contains(Path.GetExtension(e.Name),StringComparer.OrdinalIgnoreCase)).ToArray();
  if(entries.Length!=1)throw new IOException("ZIP enthält keinen eindeutigen DMG-/PKG-Installer.");
  var entry=entries[0];if(((entry.ExternalAttributes>>16)&0xF000)==0xA000||entry.Name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||entry.Name.Contains(':')||entry.Name.Contains('\\'))throw new IOException("Unsicherer Archivpfad.");
- if(entry.Length<=0||new DriveInfo(Path.GetPathRoot(work)!).AvailableFreeSpace<entry.Length)throw new IOException("Nicht genug Speicher zum Entpacken.");
+ if(entry.Length<=0||new DriveInfo(work).AvailableFreeSpace<entry.Length)throw new IOException("Nicht genug Speicher zum Entpacken.");
  var target=Path.Combine(work,Guid.NewGuid().ToString("N")+"-"+entry.Name);
  await using(var input=entry.Open())await using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None)){await input.CopyToAsync(output);}
  return target;
