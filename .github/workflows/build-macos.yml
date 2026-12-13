@@ -47,7 +47,7 @@ jobs:
           PLIST
           plutil -lint "$APP/Contents/Info.plist"
           file "$APP/Contents/MacOS/BlackmagicLauncher"
-          lipo -verify_arch arm64 "$APP/Contents/MacOS/BlackmagicLauncher"
+          lipo "$APP/Contents/MacOS/BlackmagicLauncher" -verify_arch arm64
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict "$APP"
           ln -s /Applications stage/Applications
