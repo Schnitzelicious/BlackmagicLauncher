@@ -5,7 +5,7 @@ namespace BlackmagicLauncher;
 sealed class MacPlatform:IPlatform {
  // Match package identities, not substrings or a single exact display name.
  static string Key(string value)=>new string(value.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
- static string Family(string value){
+ internal static string Family(string value){
  var n=Key(value);
  if(n.Contains("davinciresolve")&&!n.Contains("projectserver")&&!n.Contains("proxygenerator")&&!n.Contains("controlpanel")&&!n.Contains("keyboard")&&!n.Contains("raw"))return n.Contains("studio")?"resolve-studio":"resolve";
  if(n is "atem" or "atemswitcher" or "atemswitchers" or "atemsoftwarecontrol" or "atemsetup" or "blackmagicatemswitchers" or "blackmagicatemsoftwarecontrol" or "blackmagicatemsetup")return "atem";
@@ -15,6 +15,9 @@ sealed class MacPlatform:IPlatform {
  if(n is "hyperdeck" or "hyperdecksetup" or "blackmagichyperdeck" or "blackmagichyperdecksetup")return "hyperdeck";
  if(n is "converterutility" or "converters" or "blackmagicconverters" or "blackmagicconverterutility" or "blackmagicconvertersetup" or "convertersetup" or "miniconverterutility")return "converters";
  if(n is "blackmagiccamera" or "blackmagiccameras" or "blackmagiccamerasetup" or "camerasetup")return "camera";
+ if(n is "smartview" or "smartviewsetup" or "smartviewutility" or "blackmagicsmartview" or "blackmagicsmartviewsetup" or "blackmagicsmartviewutility" or "smartviewandsmartscope" or "blackmagicsmartviewandsmartscope" or "smartscope" or "smartscopesetup")return "smartview";
+ if(n is "multiview" or "multiviewsetup" or "multiviewutility" or "blackmagicmultiview" or "blackmagicmultiviewsetup" or "blackmagicmultiviewutility")return "multiview";
+ if(n is "multibridge" or "multibridgesetup" or "multibridgeutility" or "blackmagicmultibridge" or "blackmagicmultibridgesetup" or "blackmagicmultibridgeutility")return "multibridge";
  if(n is "blackmagicraw" or "blackmagicrawsdk")return "braw";if(n=="blackmagicrawplayer")return "braw-player";if(n=="blackmagicrawspeedtest")return "braw-speed";
  return n;
  }
@@ -59,17 +62,40 @@ sealed class MacPlatform:IPlatform {
  if(key.Contains("videohub")&&!key.Contains("driver"))name="Blackmagic Videohub";
  if(key.Contains("hyperdeck")&&!key.Contains("driver"))name="HyperDeck";
  if(key.Contains("converterutility")||key.EndsWith("converters"))name="Blackmagic Converters";
+ if(key.Contains("smartview")&&!key.Contains("firmware")&&!key.Contains("driver"))name="SmartView";
+ if(key.Contains("multiview")&&!key.Contains("firmware")&&!key.Contains("driver"))name="MultiView";
+ if(key.Contains("multibridge")&&!key.Contains("firmware")&&!key.Contains("driver"))name="Multibridge";
  var info=Read("/usr/sbin/pkgutil","--pkg-info-plist",id);if(info==null)continue;
  try{var dict=Plist(info);var v=ParseVersion(dict.GetValueOrDefault("pkg-version"));log.Add("Receipt: "+id+" | "+v);
- // A receipt alone can survive manual deletion. Use it only to enrich a detected app.
- if(name!=null&&v!=null&&found.Any(x=>Family(x.Name)==Family(name))&&!found.Any(x=>Family(x.Name)==Family(name)&&x.Version!=null))found.Add(new(name,v,"receipt:"+id));
+ // A stale receipt is not enough. Require a matching live app or a matching installed app from its file list.
+ if(name!=null&&v!=null&&!found.Any(x=>Family(x.Name)==Family(name)&&x.Version!=null)){
+ var live=found.FirstOrDefault(x=>Family(x.Name)==Family(name)&&x.Location!=null&&Directory.Exists(x.Location));
+ var payload=live?.Location??FindReceiptApp(id,dict,Family(name));
+ if(payload!=null)found.Add(new(name,v,"receipt:"+id));
+ }
  }catch(Exception e){log.Add("Receipt parse: "+id+" | "+e.GetType().Name);}
  }
  try{Directory.CreateDirectory(Catalog.Root);File.WriteAllLines(Path.Combine(Catalog.Root,"macos-detection.log"),log.Concat(found.Select(x=>"Detected: "+x.Name+" | "+(x.Version?.ToString()??"unknown")+" | "+x.Location)));}catch{}
  return found.Distinct().ToList();
  }
+ static string? FindReceiptApp(string id,Dictionary<string,string> info,string family){
+ var volume=info.GetValueOrDefault("volume")??"/";if(volume!="/")return null;
+ var location=info.GetValueOrDefault("install-location")??"/";if(location.StartsWith("/Volumes/",StringComparison.Ordinal))return null;
+ var root=Path.GetFullPath(Path.Combine("/",location.TrimStart('/')));
+ var paths=Read("/usr/sbin/pkgutil","--files",id);if(paths==null)return null;
+ foreach(var relative in paths.Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)){
+ var index=relative.IndexOf(".app/",StringComparison.OrdinalIgnoreCase);if(index<0){if(!relative.EndsWith(".app",StringComparison.OrdinalIgnoreCase))continue;index=relative.Length-4;}
+ var app=Path.GetFullPath(Path.Combine(root,relative[..(index+4)].TrimStart('/')));
+ if(!(app.StartsWith("/Applications/",StringComparison.Ordinal)||app.StartsWith("/Library/Application Support/Blackmagic Design/",StringComparison.Ordinal)))continue;
+ if(Family(Path.GetFileNameWithoutExtension(app))!=family||!Directory.Exists(app))continue;
+ var plist=Read("/usr/bin/plutil","-convert","xml1","-o","-",Path.Combine(app,"Contents","Info.plist"));if(plist==null)continue;
+ var dict=Plist(plist);var executable=dict.GetValueOrDefault("CFBundleExecutable");var bundleId=Key(dict.GetValueOrDefault("CFBundleIdentifier")??"");
+ if(!bundleId.StartsWith("comblackmagic",StringComparison.Ordinal)||string.IsNullOrEmpty(executable)||Path.GetFileName(executable)!=executable||!File.Exists(Path.Combine(app,"Contents","MacOS",executable)))continue;
+ return app;
+ }return null;
+ }
  static void ScanFolder(string root,int depth,List<Installed> found,List<string> log){
- if(depth>4||!Directory.Exists(root))return;
+ if(depth>6||!Directory.Exists(root))return;
  try{foreach(var dir in Directory.EnumerateDirectories(root)){
  try{
  if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
@@ -78,7 +104,7 @@ sealed class MacPlatform:IPlatform {
  var xml=Read("/usr/bin/plutil","-convert","xml1","-o","-",plist);if(xml==null){log.Add("Unreadable plist: "+Path.GetFileName(dir));continue;}
  var dict=Plist(xml);var id=dict.GetValueOrDefault("CFBundleIdentifier")??"";var bundle=Path.GetFileNameWithoutExtension(dir);
  var name=dict.GetValueOrDefault("CFBundleDisplayName")??dict.GetValueOrDefault("CFBundleName")??bundle;
- var vendor=Key(id);var known=new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","braw-player","braw-speed","resolve","resolve-studio"};
+ var vendor=Key(id);var known=new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","braw-player","braw-speed","resolve","resolve-studio","smartview","multiview","multibridge"};
  var family=Family(bundle);if(!known.Contains(family))family=Family(name);
  // Some Blackmagic apps use com.blackmagic-design or legacy DaVinci bundle identifiers.
  // For an unfamiliar identifier, require a known app name inside a Blackmagic installation folder.
@@ -113,7 +139,7 @@ static class MacInstaller {
  return target;
  }
  public static async Task<int> Run(string file,Action<string> state,Func<bool> canStart){
- var target=await Prepare(file);var ext=Path.GetExtension(target).ToLowerInvariant();
+ state("Installer wird entpackt / vorbereitet …");var target=await Prepare(file);var ext=Path.GetExtension(target).ToLowerInvariant();
  if(ext is not (".dmg" or ".pkg"))throw new IOException("Nicht unterstütztes macOS-Paket.");
  await Quarantine(target);
  if(ext==".pkg"){
