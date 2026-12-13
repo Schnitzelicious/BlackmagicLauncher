@@ -15,11 +15,11 @@ sealed class MacPlatform:IPlatform {
  if(n is "hyperdeck" or "hyperdecksetup" or "blackmagichyperdeck" or "blackmagichyperdecksetup")return "hyperdeck";
  if(n is "converterutility" or "converters" or "blackmagicconverters" or "blackmagicconverterutility" or "blackmagicconvertersetup" or "convertersetup" or "miniconverterutility")return "converters";
  if(n is "blackmagiccamera" or "blackmagiccameras" or "blackmagiccamerasetup" or "camerasetup")return "camera";
- if(n is "blackmagicraw" or "blackmagicrawplayer" or "blackmagicrawspeedtest")return "braw";
+ if(n is "blackmagicraw" or "blackmagicrawsdk")return "braw";if(n=="blackmagicrawplayer")return "braw-player";if(n=="blackmagicrawspeedtest")return "braw-speed";
  return n;
  }
  public static Installed? Match(string title,List<Installed> installed){
- var f=Family(title);var candidates=installed.Where(x=>Family(x.Name)==f).ToList();
+ var f=Family(title);if(f=="braw"){var player=Match("Blackmagic RAW Player",installed);var speed=Match("Blackmagic RAW Speed Test",installed);if(player==null&&speed==null)return null;return new Installed("Blackmagic RAW",player?.Version is Version pv&&speed?.Version is Version sv?(pv<=sv?pv:sv):null,player?.Location??speed?.Location);}var candidates=installed.Where(x=>Family(x.Name)==f).ToList();
  // Resolve Free/Studio share a bundle on some releases; do not infer edition.
  if(candidates.Count==0)return null;
  // Prefer main bundle or package receipt over companion utilities; then known version.
@@ -28,8 +28,8 @@ sealed class MacPlatform:IPlatform {
  }
  static Version? ParseVersion(string? value){
  if(string.IsNullOrWhiteSpace(value))return null;
- var m=Regex.Match(value.Trim(),@"^\d+(?:\.\d+){1,3}");
- return m.Success&&Version.TryParse(m.Value,out var v)?v:null;
+ var m=Regex.Match(value.Trim(),@"^(?:[Vv]ersion\s*|[Vv]\s*)?\d+(?:\.\d+){1,3}");
+ return m.Success&&Version.TryParse(Regex.Match(m.Value,@"\d+(?:\.\d+){1,3}").Value,out var v)?v:null;
  }
  static string? Read(string exe,params string[] args){
  try{var psi=new ProcessStartInfo(exe){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};foreach(var a in args)psi.ArgumentList.Add(a);
@@ -54,7 +54,7 @@ sealed class MacPlatform:IPlatform {
  // Only use receipts for unambiguous product packages, not drivers/components or generic vendor receipts.
  string? name=null;
  if(key.Contains("desktopvideo")&&!key.Contains("driver")&&!key.Contains("framework")&&!key.Contains("extension")&&!key.Contains("plugin")&&!key.Contains("setup"))name="Desktop Video";
- if(key.Contains("atemswitchers")&&!key.Contains("driver")&&!key.Contains("sdk"))name="ATEM Switchers";
+ if(key.Contains("atem")&&(key.Contains("switcher")||key.Contains("softwarecontrol")||key.EndsWith("atem")||key.Contains("atemsetup"))&&!key.Contains("driver")&&!key.Contains("sdk")&&!key.Contains("firmware"))name="ATEM Switchers";
  if(key.Contains("videoassist")&&!key.Contains("driver"))name="Blackmagic Video Assist";
  if(key.Contains("videohub")&&!key.Contains("driver"))name="Blackmagic Videohub";
  if(key.Contains("hyperdeck")&&!key.Contains("driver"))name="HyperDeck";
@@ -62,7 +62,7 @@ sealed class MacPlatform:IPlatform {
  var info=Read("/usr/sbin/pkgutil","--pkg-info-plist",id);if(info==null)continue;
  try{var dict=Plist(info);var v=ParseVersion(dict.GetValueOrDefault("pkg-version"));log.Add("Receipt: "+id+" | "+v);
  // A receipt alone can survive manual deletion. Use it only to enrich a detected app.
- if(name!=null&&v!=null&&found.Any(x=>Family(x.Name)==Family(name)))found.Add(new(name,v,"receipt:"+id));
+ if(name!=null&&v!=null&&found.Any(x=>Family(x.Name)==Family(name))&&!found.Any(x=>Family(x.Name)==Family(name)&&x.Version!=null))found.Add(new(name,v,"receipt:"+id));
  }catch(Exception e){log.Add("Receipt parse: "+id+" | "+e.GetType().Name);}
  }
  try{Directory.CreateDirectory(Catalog.Root);File.WriteAllLines(Path.Combine(Catalog.Root,"macos-detection.log"),log.Concat(found.Select(x=>"Detected: "+x.Name+" | "+(x.Version?.ToString()??"unknown")+" | "+x.Location)));}catch{}
@@ -78,16 +78,16 @@ sealed class MacPlatform:IPlatform {
  var xml=Read("/usr/bin/plutil","-convert","xml1","-o","-",plist);if(xml==null){log.Add("Unreadable plist: "+Path.GetFileName(dir));continue;}
  var dict=Plist(xml);var id=dict.GetValueOrDefault("CFBundleIdentifier")??"";var bundle=Path.GetFileNameWithoutExtension(dir);
  var name=dict.GetValueOrDefault("CFBundleDisplayName")??dict.GetValueOrDefault("CFBundleName")??bundle;
- var vendor=Key(id);var known=new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","resolve","resolve-studio"};
+ var vendor=Key(id);var known=new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","braw-player","braw-speed","resolve","resolve-studio"};
  var family=Family(bundle);if(!known.Contains(family))family=Family(name);
  // Some Blackmagic apps use com.blackmagic-design or legacy DaVinci bundle identifiers.
  // For an unfamiliar identifier, require a known app name inside a Blackmagic installation folder.
  bool trusted=vendor.StartsWith("comblackmagicdesign")||vendor.StartsWith("comblackmagic")||vendor.StartsWith("comdavinciresolve")||
  (known.Contains(family)&&dir.Split(Path.DirectorySeparatorChar).Any(x=>Key(x).StartsWith("blackmagicdesign")));
  if(!trusted){if(known.Contains(family))log.Add("Unmatched vendor: "+bundle+" | "+id);continue;}
- var version=ParseVersion(dict.GetValueOrDefault("CFBundleShortVersionString"))??ParseVersion(dict.GetValueOrDefault("CFBundleVersion"));
+ var version=ParseVersion(dict.GetValueOrDefault("CFBundleShortVersionString"))??ParseVersion(Read("/usr/bin/mdls","-raw","-name","kMDItemVersion",dir)?.Trim().Trim('"'))??ParseVersion(dict.GetValueOrDefault("CFBundleGetInfoString"))??ParseVersion(dict.GetValueOrDefault("CFBundleVersion"));
  var chosen=known.Contains(Family(bundle))?bundle:name;
- found.Add(new(chosen,version,dir));log.Add("Bundle: "+bundle+" | "+id+" | "+version);
+ found.Add(new(chosen,version,dir));log.Add("Bundle: "+bundle+" | "+id+" | "+version+" | Short="+dict.GetValueOrDefault("CFBundleShortVersionString")+" | Build="+dict.GetValueOrDefault("CFBundleVersion"));
  }catch(Exception e){log.Add("Bundle scan: "+Path.GetFileName(dir)+" | "+e.GetType().Name);}
  }}catch(Exception e){log.Add("Folder scan: "+root+" | "+e.GetType().Name);}
  }
@@ -97,21 +97,46 @@ static class MacInstaller {
  var psi=new ProcessStartInfo(executable){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};foreach(var a in args)psi.ArgumentList.Add(a);
  using var p=Process.Start(psi)??throw new IOException("macOS-Systemwerkzeug konnte nicht gestartet werden.");var output=p.StandardOutput.ReadToEndAsync();var error=p.StandardError.ReadToEndAsync();await p.WaitForExitAsync();return(p.ExitCode,(await output)+"\n"+(await error));
  }
+ static string Work(string path)=>Path.Combine(Catalog.Root,"InstallerWork",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path))))[..32]);
+ static async Task Quarantine(string path){var result=await Exec("/usr/bin/xattr","-w","com.apple.quarantine","0081;"+DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString("x")+";SchnitzelmagicLauncher;",path);if(result.Item1!=0)throw new IOException("Download-Sicherheitskennzeichnung konnte nicht gesetzt werden.");}
+ static async Task<string> Prepare(string path){
+ if(!Path.GetExtension(path).Equals(".zip",StringComparison.OrdinalIgnoreCase))return path;
+ var work=Work(path);Directory.CreateDirectory(work);
+ // Extract only a single top-level disk image or flat package; never execute archive content.
+ using var archive=System.IO.Compression.ZipFile.OpenRead(path);
+ var entries=archive.Entries.Where(e=>!e.FullName.StartsWith("__MACOSX/",StringComparison.Ordinal)&&!string.IsNullOrEmpty(e.Name)&&new[]{".dmg",".pkg"}.Contains(Path.GetExtension(e.Name),StringComparer.OrdinalIgnoreCase)).ToArray();
+ if(entries.Length!=1)throw new IOException("ZIP enthält keinen eindeutigen DMG-/PKG-Installer.");
+ var entry=entries[0];if(((entry.ExternalAttributes>>16)&0xF000)==0xA000||entry.Name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||entry.Name.Contains(':')||entry.Name.Contains('\\'))throw new IOException("Unsicherer Archivpfad.");
+ if(entry.Length<=0||new DriveInfo(Path.GetPathRoot(work)!).AvailableFreeSpace<entry.Length)throw new IOException("Nicht genug Speicher zum Entpacken.");
+ var target=Path.Combine(work,Guid.NewGuid().ToString("N")+"-"+entry.Name);
+ await using(var input=entry.Open())await using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None)){await input.CopyToAsync(output);}
+ return target;
+ }
  public static async Task<int> Run(string file,Action<string> state,Func<bool> canStart){
- // Preview: let Finder mount disk images and show archives. No privileged commands,
- // no automatic execution of extracted apps, and no bypass of Gatekeeper.
- var ext=Path.GetExtension(file).ToLowerInvariant();
- if(ext is not (".dmg" or ".pkg" or ".zip"))throw new IOException("Nicht unterstütztes macOS-Paket.");
+ var target=await Prepare(file);var ext=Path.GetExtension(target).ToLowerInvariant();
+ if(ext is not (".dmg" or ".pkg"))throw new IOException("Nicht unterstütztes macOS-Paket.");
+ await Quarantine(target);
  if(ext==".pkg"){
  state("Paket-Signatur wird geprüft …");
- var signature=await Exec("/usr/sbin/pkgutil","--check-signature",file);
+ var signature=await Exec("/usr/sbin/pkgutil","--check-signature",target);
  if(signature.Item1!=0||!signature.Item2.Contains("Blackmagic Design",StringComparison.OrdinalIgnoreCase))throw new IOException("Blackmagic-Paketsignatur nicht bestätigt.");
- var assessment=await Exec("/usr/sbin/spctl","--assess","--type","install",file);
+ var assessment=await Exec("/usr/sbin/spctl","--assess","--type","install",target);
  if(assessment.Item1!=0)throw new IOException("Gatekeeper hat das Paket nicht bestätigt.");
- }
+ }else{state("DMG-Integrität wird geprüft …");var verified=await Exec("/usr/bin/hdiutil","verify",target);if(verified.Item1!=0)throw new IOException("DMG-Integrität konnte nicht bestätigt werden.");}
  if(!canStart())throw new OperationCanceledException();
  state("macOS-Installer / Finder wird geöffnet …");
- var opened=await Exec("/usr/bin/open",file);if(opened.Item1!=0)throw new IOException("macOS konnte die Datei nicht öffnen: "+opened.Item2);
+ var opened=await Exec("/usr/bin/open",target);if(opened.Item1!=0)throw new IOException("macOS konnte die Datei nicht öffnen: "+opened.Item2);
  return 0;
+ }
+ // Never force-eject a volume; only delete our own staged installer after unmount.
+ public static async Task<bool> Cleanup(string source){
+ var work=Work(source);var paths=new List<string>{Path.GetFullPath(source)};if(Directory.Exists(work))paths.AddRange(Directory.GetFiles(work));
+ if(paths.Any(x=>Path.GetExtension(x).Equals(".dmg",StringComparison.OrdinalIgnoreCase))){
+ var info=await Exec("/usr/bin/hdiutil","info","-plist");if(info.Item1!=0)return false;
+ try{var plist=XDocument.Parse(info.Item2.Trim());foreach(var key in plist.Descendants("key").Where(k=>k.Value=="image-path")){var value=key.ElementsAfterSelf().FirstOrDefault()?.Value;if(value!=null&&paths.Contains(value,StringComparer.OrdinalIgnoreCase))return false;}}catch{return false;}
+ }
+ if(Process.GetProcessesByName("Installer").Any(p=>{p.Dispose();return true;}))return false;
+ if(Directory.Exists(work)){foreach(var path in Directory.GetFiles(work)){if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return false;File.Delete(path);}Directory.Delete(work,false);}
+ return true;
  }
 }
