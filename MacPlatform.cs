@@ -6,10 +6,11 @@ sealed class MacPlatform:IPlatform {
  // Match package identities, not substrings or a single exact display name.
  static string Key(string value)=>new string(value.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
  internal static string Family(string value){
+ if(value is "mediaexpress")return value;
  if(value is "resolve" or "resolve-studio" or "braw" or "braw-player" or "braw-speed" or "camera")return value;
- var n=Key(value);
+ var n=Key(value);if(n is "mediaexpress" or "blackmagicmediaexpress")return "mediaexpress";
  if(n.Contains("davinciresolve")&&!n.Contains("projectserver")&&!n.Contains("proxygenerator")&&!n.Contains("controlpanel")&&!n.Contains("keyboard")&&!n.Contains("raw"))return n.Contains("studio")?"resolve-studio":"resolve";
- if(n is "atem" or "atemswitcher" or "atemswitchers" or "atemsoftwarecontrol" or "atemsetup" or "blackmagicatemswitchers" or "blackmagicatemsoftwarecontrol" or "blackmagicatemsetup")return "atem";
+ if(n is "atemsoftwarecontrolsetup" or "blackmagicatemsoftwarecontrolsetup" or "atem" or "atemswitcher" or "atemswitchers" or "atemsoftwarecontrol" or "atemsetup" or "blackmagicatemswitchers" or "blackmagicatemsoftwarecontrol" or "blackmagicatemsetup")return "atem";
  if(n is "desktopvideo" or "desktopvideosetup" or "blackmagicdesktopvideo" or "blackmagicdesktopvideosetup" or "decklink" or "desktopvideodriver")return "desktopvideo";
  if(n is "videoassist" or "videoassistsetup" or "blackmagicvideoassist" or "blackmagicvideoassistsetup")return "videoassist";
  if(n is "videohub" or "videohubsetup" or "blackmagicvideohub" or "blackmagicvideohubsetup" or "videohubcontrol" or "blackmagicvideohubcontrol")return "videohub";
@@ -33,7 +34,7 @@ sealed class MacPlatform:IPlatform {
  }
  static Version? ParseVersion(string? value){
  if(string.IsNullOrWhiteSpace(value))return null;
- var m=Regex.Match(value.Trim(),@"^(?:[Vv]ersion\s*|[Vv]\s*)?\d+(?:\.\d+){1,3}");
+ var m=Regex.Match(value.Trim(),@"(?<![\d.])\d+(?:\.\d+){1,3}(?![\d.])");
  return m.Success&&Version.TryParse(Regex.Match(m.Value,@"\d+(?:\.\d+){1,3}").Value,out var v)?v:null;
  }
  static string? Read(string exe,params string[] args){
@@ -63,7 +64,9 @@ sealed class MacPlatform:IPlatform {
  if(key.Contains("videoassist")&&!key.Contains("driver"))name="Blackmagic Video Assist";
  if(key.Contains("videohub")&&!key.Contains("driver"))name="Blackmagic Videohub";
  if(key.Contains("hyperdeck")&&!key.Contains("driver"))name="HyperDeck";
+ if(key.Contains("converters")&&!key.Contains("firmware")&&!key.Contains("driver"))name="Blackmagic Converters";
  if(key.Contains("converterutility")||key.Contains("converterssetup")||key.Contains("convertersetup")||key.EndsWith("converters"))name="Blackmagic Converters";
+ if(key.Contains("mediaexpress")&&!key.Contains("driver"))name="Media Express";
  if(key.Contains("smartview")&&!key.Contains("firmware")&&!key.Contains("driver"))name="SmartView";
  if(key.Contains("multiview")&&!key.Contains("firmware")&&!key.Contains("driver"))name="MultiView";
  if(key.Contains("multibridge")&&!key.Contains("firmware")&&!key.Contains("driver"))name="Multibridge";
@@ -108,7 +111,7 @@ sealed class MacPlatform:IPlatform {
  var xml=Read("/usr/bin/plutil","-convert","xml1","-o","-",plist);if(xml==null){log.Add("Unreadable plist: "+Path.GetFileName(dir));continue;}
  var dict=Plist(xml);var id=dict.GetValueOrDefault("CFBundleIdentifier")??"";var bundle=Path.GetFileNameWithoutExtension(dir);
  var name=dict.GetValueOrDefault("CFBundleDisplayName")??dict.GetValueOrDefault("CFBundleName")??bundle;
- var vendor=Key(id);var known=new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","braw-player","braw-speed","resolve","resolve-studio","smartview","multiview","multibridge"};
+ var vendor=Key(id);var known=new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","braw-player","braw-speed","resolve","resolve-studio","smartview","multiview","multibridge","mediaexpress"};
  var family=Family(bundle);if(!known.Contains(family))family=Family(name);
  // Some Blackmagic apps use com.blackmagic-design or legacy DaVinci bundle identifiers.
  // For an unfamiliar identifier, require a known app name inside a Blackmagic installation folder.
@@ -129,12 +132,26 @@ static class MacInstaller {
  }
  static string Work(string path)=>Path.Combine(Catalog.Root,"InstallerWork",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path))))[..32]);
  static async Task Quarantine(string path){var result=await Exec("/usr/bin/xattr","-w","com.apple.quarantine","0081;"+DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString("x")+";SchnitzelmagicLauncher;",path);if(result.Item1!=0)throw new IOException("Download-Sicherheitskennzeichnung konnte nicht gesetzt werden.");}
- static async Task<string> Prepare(string path){
+ internal sealed record Component(string Entry,string Name,string Product,Version? Version,bool Main);
+ static System.IO.Compression.ZipArchiveEntry[] Candidates(System.IO.Compression.ZipArchive archive)=>archive.Entries.Where(e=>!e.FullName.StartsWith("__MACOSX/",StringComparison.Ordinal)&&!string.IsNullOrEmpty(e.Name)&&new[]{".dmg",".pkg"}.Contains(Path.GetExtension(e.Name),StringComparer.OrdinalIgnoreCase)&&!e.Name.Contains("uninstall",StringComparison.OrdinalIgnoreCase)&&!e.Name.Contains("un-install",StringComparison.OrdinalIgnoreCase)&&!e.Name.Contains("deinstall",StringComparison.OrdinalIgnoreCase)).ToArray();
+ internal static List<Component> Inspect(string path,Release release){
+ if(!Path.GetExtension(path).Equals(".zip",StringComparison.OrdinalIgnoreCase))return new();
+ using var archive=System.IO.Compression.ZipFile.OpenRead(path);var entries=Candidates(archive);if(entries.Length==0)throw new IOException("ZIP enthält keinen unterstützten DMG-/PKG-Installer.");
+ if(entries.GroupBy(e=>e.FullName,StringComparer.Ordinal).Any(g=>g.Count()>1))throw new IOException("Mehrdeutige Archivpfade.");
+ var result=new List<Component>();var family=MacPlatform.Family(MainWindow.TitleOf(release));foreach(var entry in entries){
+ var stem=Path.GetFileNameWithoutExtension(entry.Name);var match=Regex.Match(stem,@"\d+(?:\.\d+){1,3}");Version? version=null;if(match.Success)Version.TryParse(match.Value,out version);
+ var name=match.Success?stem[..match.Index].Trim(' ','-','_'):stem;var product=MacPlatform.Family(name);bool main=product==family&&version!=null&&Equivalent(version,release.Version);result.Add(new(entry.FullName,entry.Name,main?MainWindow.TitleOf(release):name,main?release.Version:version,main));}
+ if(result.Count(x=>x.Main)!=1)result=result.Select(x=>x with{Main=false}).ToList();return result.OrderByDescending(x=>x.Main).ToList();
+ }
+ static bool Equivalent(Version a,Version b)=>a.Major==b.Major&&a.Minor==b.Minor&&Math.Max(0,a.Build)==Math.Max(0,b.Build)&&(a.Revision<0||b.Revision<0||a.Revision==b.Revision);
+ internal static bool Confirmed(Component c,Installed? installed)=>c.Version!=null&&installed?.Version!=null&&Equivalent(c.Version,installed.Version);
+ internal static void RunRegressionTests(){var tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".zip");try{using(var zip=System.IO.Compression.ZipFile.Open(tmp,System.IO.Compression.ZipArchiveMode.Create)){zip.CreateEntry("Media Express 2.3.dmg");zip.CreateEntry("Multibridge 7.9.4.dmg");zip.CreateEntry("Uninstall.pkg");}var r=new Release("multibridge","Multibridge 7.9.4",new Version(7,9,4,0),255,"test","","",DateTime.UnixEpoch,false,false);var options=Inspect(tmp,r);if(options.Count!=2||!options[0].Main||options[1].Main||!Confirmed(options[1],new Installed("Media Express",new Version(2,3),null))||Confirmed(options[1],null))throw new InvalidOperationException("Multi installer regression");Console.WriteLine("PASS multiple installer selection and independent version checks");}finally{File.Delete(tmp);}}
+ static async Task<string> Prepare(string path,string? selected){
  if(!Path.GetExtension(path).Equals(".zip",StringComparison.OrdinalIgnoreCase))return path;
  var work=Work(path);Directory.CreateDirectory(work);
  // Extract only a single top-level disk image or flat package; never execute archive content.
  using var archive=System.IO.Compression.ZipFile.OpenRead(path);
- var entries=archive.Entries.Where(e=>!e.FullName.StartsWith("__MACOSX/",StringComparison.Ordinal)&&!string.IsNullOrEmpty(e.Name)&&new[]{".dmg",".pkg"}.Contains(Path.GetExtension(e.Name),StringComparer.OrdinalIgnoreCase)).ToArray();
+ var entries=Candidates(archive);if(selected!=null)entries=entries.Where(e=>e.FullName==selected).ToArray();
  if(entries.Length!=1)throw new IOException("ZIP enthält keinen eindeutigen DMG-/PKG-Installer.");
  var entry=entries[0];if(((entry.ExternalAttributes>>16)&0xF000)==0xA000||entry.Name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||entry.Name.Contains(':')||entry.Name.Contains('\\'))throw new IOException("Unsicherer Archivpfad.");
  if(entry.Length<=0||new DriveInfo(work).AvailableFreeSpace<entry.Length)throw new IOException("Nicht genug Speicher zum Entpacken.");
@@ -142,8 +159,8 @@ static class MacInstaller {
  await using(var input=entry.Open())await using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None)){await input.CopyToAsync(output);}
  return target;
  }
- public static async Task<int> Run(string file,Action<string> state,Func<bool> canStart){
- state("Installer wird entpackt / vorbereitet …");var target=await Prepare(file);var ext=Path.GetExtension(target).ToLowerInvariant();
+ public static async Task<int> Run(string file,Action<string> state,Func<bool> canStart,string? selected=null){
+ state("Installer wird entpackt / vorbereitet …");var target=await Prepare(file,selected);var ext=Path.GetExtension(target).ToLowerInvariant();
  if(ext is not (".dmg" or ".pkg"))throw new IOException("Nicht unterstütztes macOS-Paket.");
  await Quarantine(target);
  if(ext==".pkg"){
