@@ -6,3 +6,5 @@
 - Invalid archive, cancelled installer, unknown version, and legacy incompatible apps must not block other products or claim success.
 - Existing downloaded ZIP and complete.json are normal: manifest stores release identity/size/hash, extracted DMG is in InstallerWork, only prepared once the launch queue reaches the product.
 - No Windows/master changes. Real macOS UI, application recognition and actual installer outcomes require device testing.
+
+CI executes --self-test on the published ARM64 binary: old and new journal serialization, launch gate, SmartView/MultiView aliases, and negative version checks. This is not a GUI or real installer test. Cleanup prompts are serialized independently of version scanning. Success notes return after three seconds even when cleanup dialog is open.

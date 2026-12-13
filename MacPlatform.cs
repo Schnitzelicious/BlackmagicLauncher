@@ -68,10 +68,12 @@ sealed class MacPlatform:IPlatform {
  var info=Read("/usr/sbin/pkgutil","--pkg-info-plist",id);if(info==null)continue;
  try{var dict=Plist(info);var v=ParseVersion(dict.GetValueOrDefault("pkg-version"));log.Add("Receipt: "+id+" | "+v);
  // A stale receipt is not enough. Require a matching live app or a matching installed app from its file list.
- if(name!=null&&v!=null&&!found.Any(x=>Family(x.Name)==Family(name)&&x.Version!=null)){
+ if(name!=null&&v!=null){
  var live=found.FirstOrDefault(x=>Family(x.Name)==Family(name)&&x.Location!=null&&Directory.Exists(x.Location));
- var payload=live?.Location??FindReceiptApp(id,dict,Family(name));
- if(payload!=null)found.Add(new(name,v,"receipt:"+id));
+ var knownVersion=found.Any(x=>Family(x.Name)==Family(name)&&x.Version!=null);
+ var payload=(!knownVersion?live?.Location:null)??FindReceiptApp(id,dict,Family(name));
+ // Prefer app versions when available; retain receipt versions as independent diagnostics, not silent substitutes.
+ if(payload!=null&&!knownVersion)found.Add(new(name,v,"receipt:"+id));else if(payload!=null)log.Add("Live receipt evidence: "+name+" | "+v+" | "+payload);
  }
  }catch(Exception e){log.Add("Receipt parse: "+id+" | "+e.GetType().Name);}
  }
@@ -121,7 +123,7 @@ sealed class MacPlatform:IPlatform {
 static class MacInstaller {
  static async Task<(int,string)> Exec(string executable,params string[] args){
  var psi=new ProcessStartInfo(executable){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};foreach(var a in args)psi.ArgumentList.Add(a);
- using var p=Process.Start(psi)??throw new IOException("macOS-Systemwerkzeug konnte nicht gestartet werden.");var output=p.StandardOutput.ReadToEndAsync();var error=p.StandardError.ReadToEndAsync();await p.WaitForExitAsync();return(p.ExitCode,(await output)+"\n"+(await error));
+ using var p=Process.Start(psi)??throw new IOException("macOS-Systemwerkzeug konnte nicht gestartet werden.");var output=p.StandardOutput.ReadToEndAsync();var error=p.StandardError.ReadToEndAsync();await p.WaitForExitAsync();var stdout=await output;var stderr=await error;return(p.ExitCode,p.ExitCode==0?stdout:stdout+"\n"+stderr);
  }
  static string Work(string path)=>Path.Combine(Catalog.Root,"InstallerWork",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path))))[..32]);
  static async Task Quarantine(string path){var result=await Exec("/usr/bin/xattr","-w","com.apple.quarantine","0081;"+DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString("x")+";SchnitzelmagicLauncher;",path);if(result.Item1!=0)throw new IOException("Download-Sicherheitskennzeichnung konnte nicht gesetzt werden.");}
