@@ -6,6 +6,7 @@ sealed class MacPlatform:IPlatform {
  // Match package identities, not substrings or a single exact display name.
  static string Key(string value)=>new string(value.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
  internal static string Family(string value){
+ if(value is "resolve" or "resolve-studio" or "braw" or "braw-player" or "braw-speed" or "camera")return value;
  var n=Key(value);
  if(n.Contains("davinciresolve")&&!n.Contains("projectserver")&&!n.Contains("proxygenerator")&&!n.Contains("controlpanel")&&!n.Contains("keyboard")&&!n.Contains("raw"))return n.Contains("studio")?"resolve-studio":"resolve";
  if(n is "atem" or "atemswitcher" or "atemswitchers" or "atemsoftwarecontrol" or "atemsetup" or "blackmagicatemswitchers" or "blackmagicatemsoftwarecontrol" or "blackmagicatemsetup")return "atem";
@@ -13,7 +14,7 @@ sealed class MacPlatform:IPlatform {
  if(n is "videoassist" or "videoassistsetup" or "blackmagicvideoassist" or "blackmagicvideoassistsetup")return "videoassist";
  if(n is "videohub" or "videohubsetup" or "blackmagicvideohub" or "blackmagicvideohubsetup" or "videohubcontrol" or "blackmagicvideohubcontrol")return "videohub";
  if(n is "hyperdeck" or "hyperdecksetup" or "blackmagichyperdeck" or "blackmagichyperdecksetup")return "hyperdeck";
- if(n is "converterutility" or "converters" or "blackmagicconverters" or "blackmagicconverterutility" or "blackmagicconvertersetup" or "convertersetup" or "miniconverterutility")return "converters";
+ if(n is "converterutility" or "converters" or "blackmagicconverters" or "blackmagicconverterutility" or "blackmagicconvertersetup" or "convertersetup" or "converterssetup" or "blackmagicconverterssetup" or "convertersutility" or "blackmagicconvertersutility" or "miniconverterutility")return "converters";
  if(n is "blackmagiccamera" or "blackmagiccameras" or "blackmagiccamerasetup" or "camerasetup")return "camera";
  if(n is "smartview" or "smartviewsetup" or "smartviewutility" or "blackmagicsmartview" or "blackmagicsmartviewsetup" or "blackmagicsmartviewutility" or "smartviewandsmartscope" or "blackmagicsmartviewandsmartscope" or "smartscope" or "smartscopesetup")return "smartview";
  if(n is "multiview" or "multiviewsetup" or "multiviewutility" or "blackmagicmultiview" or "blackmagicmultiviewsetup" or "blackmagicmultiviewutility")return "multiview";
@@ -21,6 +22,7 @@ sealed class MacPlatform:IPlatform {
  if(n is "blackmagicraw" or "blackmagicrawsdk")return "braw";if(n=="blackmagicrawplayer")return "braw-player";if(n=="blackmagicrawspeedtest")return "braw-speed";
  return n;
  }
+ public static Installed? Match(Release release,List<Installed> installed){var identity=Family(release.Product);if(new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","braw-player","braw-speed","resolve","resolve-studio","smartview","multiview","multibridge"}.Contains(identity)){var match=Match(identity,installed);if(match!=null)return match;}return Match(MainWindow.TitleOf(release),installed);}
  public static Installed? Match(string title,List<Installed> installed){
  var f=Family(title);if(f=="braw"){var player=Match("Blackmagic RAW Player",installed);var speed=Match("Blackmagic RAW Speed Test",installed);if(player==null&&speed==null)return null;return new Installed("Blackmagic RAW",player?.Version is Version pv&&speed?.Version is Version sv?(pv<=sv?pv:sv):null,player?.Location??speed?.Location);}var candidates=installed.Where(x=>Family(x.Name)==f).ToList();
  // Resolve Free/Studio share a bundle on some releases; do not infer edition.
@@ -61,7 +63,7 @@ sealed class MacPlatform:IPlatform {
  if(key.Contains("videoassist")&&!key.Contains("driver"))name="Blackmagic Video Assist";
  if(key.Contains("videohub")&&!key.Contains("driver"))name="Blackmagic Videohub";
  if(key.Contains("hyperdeck")&&!key.Contains("driver"))name="HyperDeck";
- if(key.Contains("converterutility")||key.EndsWith("converters"))name="Blackmagic Converters";
+ if(key.Contains("converterutility")||key.Contains("converterssetup")||key.Contains("convertersetup")||key.EndsWith("converters"))name="Blackmagic Converters";
  if(key.Contains("smartview")&&!key.Contains("firmware")&&!key.Contains("driver"))name="SmartView";
  if(key.Contains("multiview")&&!key.Contains("firmware")&&!key.Contains("driver"))name="MultiView";
  if(key.Contains("multibridge")&&!key.Contains("firmware")&&!key.Contains("driver"))name="Multibridge";
