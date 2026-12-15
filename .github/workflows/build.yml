@@ -2,7 +2,7 @@ name: Build Blackmagic Launcher
 
 on:
   push:
-    branches: [master]
+    branches: [master, windows]
   workflow_dispatch:
 
 permissions:
@@ -34,6 +34,13 @@ jobs:
           -p:DebugSymbols=false
           -o publish
 
+      - name: Run Windows regression checks
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Join-Path $PWD 'publish/BlackmagicLauncher.exe') -ArgumentList '--self-test' -Wait -PassThru -RedirectStandardOutput 'self-test.log' -RedirectStandardError 'self-test-error.log'
+          Get-Content self-test.log
+          Get-Content self-test-error.log
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
       - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
