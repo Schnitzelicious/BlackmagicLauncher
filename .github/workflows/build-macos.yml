@@ -60,4 +60,26 @@ jobs:
           name: BlackmagicLauncher-macOS-arm64
           path: BlackmagicLauncher-macOS-arm64.dmg
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
+
+  publish_latest:
+    if: github.ref == 'refs/heads/macos'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: launcher-release-macos
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: BlackmagicLauncher-macOS-arm64
+          path: release-input
+      - name: Publish latest macos binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-latest.sh macos release-input/BlackmagicLauncher-macOS-arm64.dmg SchnitzelMagicLauncher.dmg
