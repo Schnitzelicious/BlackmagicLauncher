@@ -1,7 +1,6 @@
 # SchnitzelMagicLauncher
 
-Nicht für jedes Update die Blackmagic-Supportseite durchsuchen müssen – das war die Idee hinter dem Launcher.
-
+Nicht für jedes Update die Blackmagic-Supportseite durchsuchen müssen hätte längst ein Ende haben müssen.
 Der SchnitzelMagicLauncher ist eine zentrale Übersicht für Blackmagic-Software auf Windows und macOS.
 
 ## Was kann das Ding?
@@ -27,5 +26,3 @@ Wenn etwas nicht funktioniert oder eine Version nicht richtig erkannt wird, gern
 Der Launcher ist ein privates Projekt und keine offizielle Software von Blackmagic Design.
 
 Viel Spaß beim Updaten!
-
-– Schnitzel
