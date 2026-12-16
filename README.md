@@ -1,9 +1,32 @@
-# Blackmagic Launcher v0.5.2
+# SchnitzelMagicLauncher
 
-Windows x64, .NET 8 / Avalonia 11.3.8. Build: BUILD.cmd (requires .NET 8 SDK).
+Eigentlich wollte ich nur auf einen Blick sehen, ob meine Blackmagic-Tools noch aktuell sind, ohne mich jedes Mal durch die Support-Seite zu wühlen.
 
-Changes: mouse wheel 72 -> 86.4 logical units; fixed maximum tile width 390 logical pixels, common grid and fixed height, bottom-aligned action row; three-line changelog; single active download, unlimited in-memory FIFO, FORCE pauses current transfer and puts it immediately behind the forced item; separate serialized installer queue so next download can start without waiting for installation. Pause preserves release-specific .part and validator metadata. Abbrechen removes incomplete data. Closing warns; continuing keeps window open, closing cancels active transfer and keeps partial files. Queue itself is not restored after closing; reselect same release to resume. Range/If-Range with strong ETag or Last-Modified; if server returns 200, restarts safely; no validator means safe restart. Invalid range or changed file: cancel and restart. Registered/terms-required packages use Website, Resolve family link (no in-app registration). 
+Aus „Das muss doch einfacher gehen!“ ist dann dieser Launcher geworden. Mittlerweile sogar für Windows und macOS. War am Anfang irgendwie weniger Arbeit geplant. :D
 
-Installer starts automatically only for a valid Windows Authenticode signature with expected Blackmagic publisher, and if no known Blackmagic UI process is running. ZIP safely extracted to a unique folder, single unambiguous EXE/MSI or uniquely named setup/installer required; otherwise manual review. Installer return codes shown; not full verified installation detection. No forced restart by launcher; third-party installer may offer its own restart. Download files retained. Existing limited local software matching remains. No official icon change.
+## Was kann das Ding?
 
-Verification: source-level review and ZIP integrity only. No .NET SDK or Windows runtime in authoring environment. Build, layout/DPI, live HTTP Range, queue races and signature/publisher behavior not verified in execution. No guarantee that the server supports resuming each package. Windows installer and actual signer names may vary. Existing v0.5.1 download endpoint kept. Test with small tool first.
+- Sehen, welche Blackmagic-Tools installiert sind und wo ein Update ansteht.
+- Programme aus dem Launcher heraus herunterladen, installieren und starten.
+- Mehrere Downloads in die Warteschlange packen, statt jeden einzeln anzustoßen.
+- Nachlesen, was sich in den neuen Versionen geändert hat.
+- Bereits heruntergeladene Installer wiederverwenden, wenn sie noch passen.
+
+Bei manchen Downloads möchte Blackmagic weiterhin eine Registrierung oder ein paar Klicks auf der eigenen Website haben. Da kommt auch das Schnitzel nicht drumherum.
+
+## Her damit!
+
+- [Windows (EXE)](https://github.com/Schnitzelicious/BlackmagicLauncher/releases/download/launcher-latest/SchnitzelMagicLauncher.exe)
+- [macOS – Apple Silicon (DMG)](https://github.com/Schnitzelicious/BlackmagicLauncher/releases/download/launcher-latest/SchnitzelMagicLauncher.dmg)
+
+Unter [Releases](https://github.com/Schnitzelicious/BlackmagicLauncher/releases/tag/launcher-latest) liegen die jeweils letzten veröffentlichten Builds.
+
+## Falls es mal klemmt
+
+Das Ganze ist ein privates Projekt und kein offizielles Tool von Blackmagic Design. Gerade die Erkennung installierter Versionen hat mir gezeigt, dass Hersteller und Betriebssysteme sich da gerne mal was Eigenes ausdenken.
+
+Wenn bei dir etwas nicht klappt, lass mir gerne ein [Issue](https://github.com/Schnitzelicious/BlackmagicLauncher/issues) da. Am besten mit Betriebssystem, Name des Tools und der installierten Version.
+
+Viel Spaß beim Updaten!
+
+– Schnitzel
