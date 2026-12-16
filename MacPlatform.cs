@@ -35,7 +35,7 @@ sealed class MacPlatform:IPlatform {
  // Only use receipts for unambiguous product packages, not drivers/components or generic vendor receipts.
  string? name=null;
  if(key.Contains("desktopvideo")&&!key.Contains("driver")&&!key.Contains("framework")&&!key.Contains("extension")&&!key.Contains("plugin")&&!key.Contains("setup"))name="Desktop Video";
- if(key.Contains("atem")&&(key.Contains("switcher")||key.Contains("softwarecontrol")||key.EndsWith("atem")||key.Contains("atemsetup"))&&!key.Contains("driver")&&!key.Contains("sdk")&&!key.Contains("firmware"))name="ATEM Switchers";
+ // ATEM package is resolved from the exact Switchers receipt below.
  if(key.Contains("videoassist")&&!key.Contains("driver"))name="Blackmagic Video Assist";
  if(key.Contains("videohub")&&!key.Contains("driver"))name="Blackmagic Videohub";
  if(key.Contains("hyperdeck")&&!key.Contains("driver"))name="HyperDeck";
@@ -47,6 +47,7 @@ sealed class MacPlatform:IPlatform {
  if(key.Contains("multibridge")&&!key.Contains("firmware")&&!key.Contains("driver"))name="Multibridge";
  var info=Read("/usr/sbin/pkgutil","--pkg-info-plist",id);if(info==null)continue;
  try{var dict=Plist(info);var v=ParseVersion(dict.GetValueOrDefault("pkg-version"));log.Add("Receipt: "+id+" | "+v);
+ if(id.Equals("com.blackmagic-design.Switchers",StringComparison.OrdinalIgnoreCase)){if(AddAtemPackageVersion(id,v,found))log.Add("ATEM product receipt selected: "+v);continue;}
  // A stale receipt is not enough. Require a matching live app or a matching installed app from its file list.
  if(name!=null&&v!=null){
  var live=found.FirstOrDefault(x=>Family(x.Name)==Family(name)&&x.Location!=null&&Directory.Exists(x.Location));
@@ -59,6 +60,13 @@ sealed class MacPlatform:IPlatform {
  }
  try{Directory.CreateDirectory(Catalog.Root);File.WriteAllLines(Path.Combine(Catalog.Root,"macos-detection.log"),log.Concat(found.Select(x=>"Detected: "+x.Name+" | "+(x.Version?.ToString()??"unknown")+" | "+x.Location)));}catch{}
  return found.Distinct().ToList();
+ }
+ internal static bool AddAtemPackageVersion(string id,Version? version,List<Installed> found){
+ if(!id.Equals("com.blackmagic-design.Switchers",StringComparison.OrdinalIgnoreCase)||version==null)return false;
+ // Only use a receipt with an actual discovered application, never SDK samples or uninstaller alone.
+ if(!found.Any(x=>Family(x.Name)=="atem"&&x.Location!=null&&x.Location.EndsWith(".app",StringComparison.OrdinalIgnoreCase)&&!x.Name.Contains("uninstall",StringComparison.OrdinalIgnoreCase)))return false;
+ found.RemoveAll(x=>x.Location=="receipt:"+id);
+ found.Add(new("ATEM Switchers",version,"receipt:"+id));return true;
  }
  static string? FindReceiptApp(string id,Dictionary<string,string> info,string family){
  var volume=info.GetValueOrDefault("volume")??"/";if(volume!="/")return null;
