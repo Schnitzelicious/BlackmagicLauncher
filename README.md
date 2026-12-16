@@ -1,18 +1,14 @@
 # SchnitzelMagicLauncher
 
-Eigentlich wollte ich nur auf einen Blick sehen, ob meine Blackmagic-Tools noch aktuell sind, ohne mich jedes Mal durch die Support-Seite zu wühlen.
-
-Aus „Das muss doch einfacher gehen!“ ist dann dieser Launcher geworden. Mittlerweile sogar für Windows und macOS. War am Anfang irgendwie weniger Arbeit geplant. :D
+Die Support-Download Website sollte langsam der Vergangenheit angehören.
+Deshalb dieser Launcher um eine Zentrale für alle Blackmagic Tools zu haben.
 
 ## Was kann das Ding?
 
-- Sehen, welche Blackmagic-Tools installiert sind und wo ein Update ansteht.
 - Programme aus dem Launcher heraus herunterladen, installieren und starten.
-- Mehrere Downloads in die Warteschlange packen, statt jeden einzeln anzustoßen.
-- Nachlesen, was sich in den neuen Versionen geändert hat.
-- Bereits heruntergeladene Installer wiederverwenden, wenn sie noch passen.
+- Changelogs lesen
 
-Bei manchen Downloads möchte Blackmagic weiterhin eine Registrierung oder ein paar Klicks auf der eigenen Website haben. Da kommt auch das Schnitzel nicht drumherum.
+Bei manchen Downloads möchte Blackmagic weiterhin eine Registrierung oder ein paar Klicks auf der Blackmagic Website haben. Da kommt aktuell der Launcher nicht drumherum.
 
 ## Her damit!
 
@@ -23,9 +19,7 @@ Unter [Releases](https://github.com/Schnitzelicious/BlackmagicLauncher/releases/
 
 ## Falls es mal klemmt
 
-Das Ganze ist ein privates Projekt und kein offizielles Tool von Blackmagic Design. Gerade die Erkennung installierter Versionen hat mir gezeigt, dass Hersteller und Betriebssysteme sich da gerne mal was Eigenes ausdenken.
-
-Wenn bei dir etwas nicht klappt, lass mir gerne ein [Issue](https://github.com/Schnitzelicious/BlackmagicLauncher/issues) da. Am besten mit Betriebssystem, Name des Tools und der installierten Version.
+Wenn bei dir etwas nicht klappt, lass mir gerne ein [Issue](https://github.com/Schnitzelicious/BlackmagicLauncher/issues) da. Am besten mit Betriebssystem etc.
 
 Viel Spaß beim Updaten!
 
