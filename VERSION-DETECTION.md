@@ -1,0 +1,2 @@
+# 0.5.7.6
+ATEM macOS: exact com.blackmagic-design.Switchers receipt (11.0.1 in the supplied diagnostic) with an already discovered live ATEM app; exclude assets, SDK, uninstaller and receipt-only detection. Public versions use manufacturer title when aligned with catalog fields; raw API build and release IDs retained. Nonzero revisions compared only when both supplied, missing/zero revision treated as padding. Duplicate public labels disambiguated by build. Windows registry aliases and product-first preference. Native install testing remains required.

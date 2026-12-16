@@ -10,7 +10,7 @@ sealed class MacPlatform:IPlatform {
  if(value is "resolve" or "resolve-studio" or "braw" or "braw-player" or "braw-speed" or "camera")return value;
  var n=Key(value);if(n is "mediaexpress" or "blackmagicmediaexpress")return "mediaexpress";
  if(n.Contains("davinciresolve")&&!n.Contains("projectserver")&&!n.Contains("proxygenerator")&&!n.Contains("controlpanel")&&!n.Contains("keyboard")&&!n.Contains("raw"))return n.Contains("studio")?"resolve-studio":"resolve";
- if(n is "atemsoftwarecontrolsetup" or "blackmagicatemsoftwarecontrolsetup" or "atem" or "atemswitcher" or "atemswitchers" or "atemsoftwarecontrol" or "atemsetup" or "blackmagicatemswitchers" or "blackmagicatemsoftwarecontrol" or "blackmagicatemsetup")return "atem";
+ if(n is "atemsoftwarecontrolsetup" or "blackmagicatemsoftwarecontrolsetup" or "atem" or "atemswitcher" or "atemswitchers" or "atemsoftwarecontrol" or "atemsetup" or "blackmagicatemswitchers" or "blackmagicatemsoftwarecontrol" or "blackmagicatemsetup" or "switchers" or "blackmagicdesignatemswitchers" or "blackmagicdesignatemswitcher" or "blackmagicatemswitchers64bit" or "atemswitchers64bit" or "atemswitcherssetup" or "blackmagicatemswitcherssetup" or "blackmagicatemswitcher")return "atem";
  if(n is "desktopvideo" or "desktopvideosetup" or "blackmagicdesktopvideo" or "blackmagicdesktopvideosetup" or "decklink" or "desktopvideodriver")return "desktopvideo";
  if(n is "videoassist" or "videoassistsetup" or "blackmagicvideoassist" or "blackmagicvideoassistsetup")return "videoassist";
  if(n is "videohub" or "videohubsetup" or "blackmagicvideohub" or "blackmagicvideohubsetup" or "videohubcontrol" or "blackmagicvideohubcontrol")return "videohub";
@@ -24,12 +24,14 @@ sealed class MacPlatform:IPlatform {
  return n;
  }
  public static Installed? Match(Release release,List<Installed> installed){var identity=Family(release.Product);if(new[]{"atem","desktopvideo","videoassist","videohub","hyperdeck","converters","camera","braw","braw-player","braw-speed","resolve","resolve-studio","smartview","multiview","multibridge"}.Contains(identity)){var match=Match(identity,installed);if(match!=null)return match;}return Match(MainWindow.TitleOf(release),installed);}
+ static bool IsAtemPackageName(string name){var n=Key(System.Text.RegularExpressions.Regex.Replace(name,@"\s+(?:v(?:ersion)?\s*)?\d+(?:\.\d+){1,3}(?:\s*\((?:x64|64-bit|x86|32-bit)\))?$","",System.Text.RegularExpressions.RegexOptions.IgnoreCase));return n is "atem" or "atemswitchers" or "atemswitcher" or "blackmagicatemswitchers" or "blackmagicatemswitcher" or "blackmagicdesignatemswitchers" or "blackmagicatemswitchers64bit" or "switchers";}
  public static Installed? Match(string title,List<Installed> installed){
  var f=Family(title);if(f=="braw"){var player=Match("Blackmagic RAW Player",installed);var speed=Match("Blackmagic RAW Speed Test",installed);if(player==null&&speed==null)return null;return new Installed("Blackmagic RAW",player?.Version is Version pv&&speed?.Version is Version sv?(pv<=sv?pv:sv):null,player?.Location??speed?.Location);}var candidates=installed.Where(x=>Family(x.Name)==f).ToList();
  // Resolve Free/Studio share a bundle on some releases; do not infer edition.
  if(candidates.Count==0)return null;
  // Prefer main bundle or package receipt over companion utilities; then known version.
  return candidates.OrderByDescending(x=>x.Location?.StartsWith("receipt:",StringComparison.Ordinal)==true)
+ .ThenByDescending(x=>f=="atem"&&x.Version!=null&&IsAtemPackageName(x.Name))
  .ThenByDescending(x=>x.Version!=null).ThenByDescending(x=>x.Version).First();
  }
  static Version? ParseVersion(string? value){
@@ -60,7 +62,7 @@ sealed class MacPlatform:IPlatform {
  // Only use receipts for unambiguous product packages, not drivers/components or generic vendor receipts.
  string? name=null;
  if(key.Contains("desktopvideo")&&!key.Contains("driver")&&!key.Contains("framework")&&!key.Contains("extension")&&!key.Contains("plugin")&&!key.Contains("setup"))name="Desktop Video";
- if(key.Contains("atem")&&(key.Contains("switcher")||key.Contains("softwarecontrol")||key.EndsWith("atem")||key.Contains("atemsetup"))&&!key.Contains("driver")&&!key.Contains("sdk")&&!key.Contains("firmware"))name="ATEM Switchers";
+ // ATEM package is resolved from the exact Switchers receipt below.
  if(key.Contains("videoassist")&&!key.Contains("driver"))name="Blackmagic Video Assist";
  if(key.Contains("videohub")&&!key.Contains("driver"))name="Blackmagic Videohub";
  if(key.Contains("hyperdeck")&&!key.Contains("driver"))name="HyperDeck";
@@ -72,6 +74,7 @@ sealed class MacPlatform:IPlatform {
  if(key.Contains("multibridge")&&!key.Contains("firmware")&&!key.Contains("driver"))name="Multibridge";
  var info=Read("/usr/sbin/pkgutil","--pkg-info-plist",id);if(info==null)continue;
  try{var dict=Plist(info);var v=ParseVersion(dict.GetValueOrDefault("pkg-version"));log.Add("Receipt: "+id+" | "+v);
+ if(id.Equals("com.blackmagic-design.Switchers",StringComparison.OrdinalIgnoreCase)){if(AddAtemPackageVersion(id,v,found))log.Add("ATEM product receipt selected: "+v);continue;}
  // A stale receipt is not enough. Require a matching live app or a matching installed app from its file list.
  if(name!=null&&v!=null){
  var live=found.FirstOrDefault(x=>Family(x.Name)==Family(name)&&x.Location!=null&&Directory.Exists(x.Location));
@@ -84,6 +87,13 @@ sealed class MacPlatform:IPlatform {
  }
  try{Directory.CreateDirectory(Catalog.Root);File.WriteAllLines(Path.Combine(Catalog.Root,"macos-detection.log"),log.Concat(found.Select(x=>"Detected: "+x.Name+" | "+(x.Version?.ToString()??"unknown")+" | "+x.Location)));}catch{}
  return found.Distinct().ToList();
+ }
+ internal static bool AddAtemPackageVersion(string id,Version? version,List<Installed> found){
+ if(!id.Equals("com.blackmagic-design.Switchers",StringComparison.OrdinalIgnoreCase)||version==null)return false;
+ // Only use a receipt with an actual discovered application, never SDK samples or uninstaller alone.
+ if(!found.Any(x=>Family(x.Name)=="atem"&&x.Location!=null&&x.Location.EndsWith(".app",StringComparison.OrdinalIgnoreCase)&&!x.Name.Contains("uninstall",StringComparison.OrdinalIgnoreCase)))return false;
+ found.RemoveAll(x=>x.Location=="receipt:"+id);
+ found.Add(new("ATEM Switchers",version,"receipt:"+id));return true;
  }
  static string? FindReceiptApp(string id,Dictionary<string,string> info,string family){
  var volume=info.GetValueOrDefault("volume")??"/";if(volume!="/")return null;
