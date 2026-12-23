@@ -42,3 +42,5 @@ Automatisierbar: bestehende Self-Tests, MSI-Policy mit kontrollierten Rückgaben
 - https://learn.microsoft.com/en-us/windows/win32/api/msi/nf-msi-msigetproductinfoexw
 - https://learn.microsoft.com/en-us/windows/win32/fileio/using-streams
 - https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw
+
+Audit finding during isolated build: Tmds.DBus.Protocol 0.21.2 (transitive Avalonia dependency) failed NU1903, CVE-2026-39959 / GHSA-xrw6-gwf8-vvr9. Pin the upstream backported security fix 0.21.3 instead of suppressing the advisory or switching unrelated major UI versions. The D-Bus attack surface is primarily relevant to Unix desktop integration; audit the dependency regardless of platform.
