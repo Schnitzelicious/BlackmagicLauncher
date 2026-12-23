@@ -19,23 +19,168 @@ static class Installer {
  }
  internal static async Task<bool> Cleanup(string source){if(OperatingSystem.IsMacOS())return await MacInstaller.Cleanup(source);var work=Work(source);if(!Directory.Exists(work))return true;try{if((File.GetAttributes(work)&FileAttributes.ReparsePoint)!=0)return false;var dirs=new Stack<string>();dirs.Push(work);while(dirs.Count>0){var dir=dirs.Pop();foreach(var entry in Directory.EnumerateFileSystemEntries(dir)){var attr=File.GetAttributes(entry);if((attr&FileAttributes.ReparsePoint)!=0)return false;if((attr&FileAttributes.Directory)!=0)dirs.Push(entry);}}Directory.Delete(work,true);return true;}catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}}
  internal static void RunRegressionTests(){void Assert(bool ok,string name){if(!ok)throw new InvalidOperationException("Regression: "+name);Console.WriteLine("PASS "+name);}var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".zip");try{using(var zip=ZipFile.Open(path,ZipArchiveMode.Create)){zip.CreateEntry("Multibridge 7.9.4.exe");zip.CreateEntry("Media Express 2.3.msi");zip.CreateEntry("Uninstall.exe");}var release=new Release("multibridge","Multibridge 7.9.4",new Version(7,9,4,0),255,"test","","",DateTime.UnixEpoch,false,false);var options=Inspect(path,release);Assert(options.Count==2&&options[0].Main&&!options[1].Main,"Windows multiple installers and uninstall exclusion");Assert(!ValidEntry("../bad.exe")&&!ValidEntry("C:/bad.exe")&&!ValidEntry("CON.exe")&&!ValidEntry("folder/evil.exe:stream")&&ValidEntry("Folder/setup.exe"),"Windows archive path safety");Assert(ReservedWindowsName("NUL.exe")&&!ReservedWindowsName("Videohub"),"Windows reserved filenames");}finally{File.Delete(path);}}
- public static async Task<int> Run(string file,Action<string> state,Func<bool> canStart,string? selected=null){
- if(OperatingSystem.IsMacOS())return await MacInstaller.Run(file,state,canStart,selected);
- if(!OperatingSystem.IsWindows())throw new IOException("Installer-Start nur unter Windows.");
- string target=file;
- if(Path.GetExtension(file).Equals(".zip",StringComparison.OrdinalIgnoreCase)){
- state("ZIP wird entpackt …");var work=Work(file);Directory.CreateDirectory(work);if((File.GetAttributes(work)&FileAttributes.ReparsePoint)!=0)throw new IOException("Unsicheres Arbeitsverzeichnis.");var root=Path.Combine(work,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
- using(var archive=ZipFile.OpenRead(file)){ValidateArchive(archive);var candidates=Candidates(archive);var entry=selected!=null?candidates.SingleOrDefault(e=>e.FullName==selected):candidates.Length==1?candidates[0]:null;if(entry==null)throw new IOException("Installer nicht eindeutig. Bitte Auswahl prüfen.");long needed=0;foreach(var e in archive.Entries){checked{needed+=e.Length;}var dest=Path.GetFullPath(Path.Combine(root,e.FullName));if(!dest.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new IOException("Unsicherer Archivpfad.");}
- if(new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace<needed)throw new IOException("Nicht genug Speicher zum Entpacken.");archive.ExtractToDirectory(root);target=Path.Combine(root,entry.FullName);}
+
+ // Only delete a private preparation directory if no installer was started.
+ // Never follow a reparse point or clean the user's reusable download library.
+ static void DiscardUnstartedStage(string root)
+ {
+     try
+     {
+         if (!WindowsSecurity.SafeDirectory(root)) return;
+         var pending = new Stack<string>();
+         pending.Push(root);
+         while (pending.Count > 0)
+         {
+             var dir = pending.Pop();
+             foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
+             {
+                 var attr = File.GetAttributes(entry);
+                 if ((attr & FileAttributes.ReparsePoint) != 0) return;
+                 if ((attr & FileAttributes.Directory) != 0) pending.Push(entry);
+             }
+         }
+         Directory.Delete(root, true);
+     }
+     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
  }
- if(!new[]{".exe",".msi"}.Contains(Path.GetExtension(target),StringComparer.OrdinalIgnoreCase))throw new IOException("Nicht unterstützter Windows-Installer.");
- state("Digitale Signatur wird geprüft …");
- var psi=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};
- psi.ArgumentList.Add("-NoProfile");psi.ArgumentList.Add("-NonInteractive");psi.ArgumentList.Add("-Command");psi.ArgumentList.Add("$s=Get-AuthenticodeSignature -LiteralPath $env:BML_INSTALLER; if($s.Status -eq 'Valid' -and $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -match '^Blackmagic Design(?: Pty\\.? Ltd\\.?)?$'){exit 0}else{exit 1}");psi.Environment["BML_INSTALLER"]=target;
- using(var check=Process.Start(psi)??throw new IOException("Signaturprüfung nicht gestartet.")){var output=check.StandardOutput.ReadToEndAsync();await check.WaitForExitAsync();await output;if(check.ExitCode!=0)throw new IOException("Signatur oder Herausgeber nicht eindeutig verifiziert. Kein automatischer Start.");}
- // Conservative check for known Blackmagic UI processes. Never terminate applications.
- var names=new[]{"Resolve","Fusion","ATEM Software Control","ATEM Setup","Desktop Video Setup","Blackmagic Videohub Setup","HyperDeck Setup","Blackmagic RAW Player","Blackmagic Camera Setup","Blackmagic Converter Utility"};
- foreach(var name in names){var running=Process.GetProcessesByName(name);try{if(running.Length>0)throw new IOException("Blackmagic-Software läuft noch: "+name+". Bitte schließen und Installer erneut starten.");}finally{foreach(var p in running)p.Dispose();}}
- if(!canStart())throw new OperationCanceledException("Launcher wird geschlossen.");state("Installation läuft …");var start=Path.GetExtension(target).Equals(".msi",StringComparison.OrdinalIgnoreCase)?new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe")){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(target)!}:new ProcessStartInfo(target){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(target)!};if(Path.GetExtension(target).Equals(".msi",StringComparison.OrdinalIgnoreCase)){start.ArgumentList.Add("/i");start.ArgumentList.Add(target);start.ArgumentList.Add("/norestart");}using var installer=Process.Start(start)??throw new IOException("Installer nicht gestartet.");await installer.WaitForExitAsync();return installer.ExitCode;
+
+ static void CheckRunningBlackmagic()
+ {
+     // Never close or kill somebody's running production software.
+     var names=new[]{"Resolve","Fusion","ATEM Software Control","ATEM Setup","Desktop Video Setup","Blackmagic Videohub Setup","HyperDeck Setup","Blackmagic RAW Player","Blackmagic Camera Setup","Blackmagic Converter Utility"};
+     foreach(var name in names)
+     {
+         var running=Process.GetProcessesByName(name);
+         try
+         {
+             if(running.Length>0)throw new IOException("Blackmagic-Software läuft noch: "+name+". Bitte schließen und Installer erneut starten.");
+         }
+         finally{foreach(var p in running)p.Dispose();}
+     }
+ }
+
+ public static async Task<int> Run(Release release, string file, Action<string> state, Func<bool> canStart, string? selected=null)
+ {
+     if(OperatingSystem.IsMacOS())return await MacInstaller.Run(file,state,canStart,selected);
+     if(!OperatingSystem.IsWindows())throw new IOException("Installer-Start nur unter Windows.");
+     if(!canStart())throw new OperationCanceledException("Launcher wird geschlossen.");
+     CheckRunningBlackmagic();
+     var ext=Path.GetExtension(file).ToLowerInvariant();
+     if(ext is not (".zip" or ".exe" or ".msi"))throw new IOException("Nicht unterstützter Windows-Installer.");
+     var work=Work(file);
+     var root=Path.Combine(work,Guid.NewGuid().ToString("N"));
+     var staged=new Dictionary<string,FileStream>(StringComparer.OrdinalIgnoreCase);
+     using var pins=new WindowsSecurity.DirectoryPins();
+     bool started=false;
+     try
+     {
+         Directory.CreateDirectory(work);
+         WindowsSecurity.RequireLocalStage(work);
+         pins.Pin(work);
+         // Resolve a fresh private destination. Never run from a USB drive, a
+         // network share, a stale extraction folder or the download directory.
+         Directory.CreateDirectory(root);
+         pins.Pin(root);
+         string target;
+         state("Download-Integrität wird geprüft …");
+         using(var source=await DirectDownload.OpenVerifiedAsync(release,file,CancellationToken.None))
+         {
+             if(WindowsSecurity.ReadZone(file) is >=4)
+                 throw new IOException("Windows kennzeichnet den Download als gesperrte Herkunft. Kein automatischer Start.");
+             // All existing cache data is reused; missing ADS on USB/read-only
+             // storage is handled by applying the mark to the local stage.
+             if(ext==".zip")
+             {
+                 state("ZIP wird sicher entpackt …");
+                 using var archive=new ZipArchive(source,ZipArchiveMode.Read,true);
+                 ValidateArchive(archive);
+                 var candidates=Candidates(archive);
+                 var entry=selected!=null?candidates.SingleOrDefault(e=>e.FullName==selected):candidates.Length==1?candidates[0]:null;
+                 if(entry==null)throw new IOException("Installer nicht eindeutig. Bitte Auswahl prüfen.");
+                 long needed=0;
+                 foreach(var e in archive.Entries)
+                 {
+                     checked{needed+=e.Length;}
+                     var dest=Path.GetFullPath(Path.Combine(root,e.FullName));
+                     if(!dest.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+                         throw new IOException("Unsicherer Archivpfad.");
+                 }
+                 if(new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace<needed)
+                     throw new IOException("Nicht genug lokaler Speicher zum Entpacken.");
+                 foreach(var e in archive.Entries)
+                 {
+                     if(!canStart())throw new OperationCanceledException("Launcher wird geschlossen.");
+                     var dest=Path.GetFullPath(Path.Combine(root,e.FullName));
+                     if(string.IsNullOrEmpty(e.Name))
+                     {
+                         if(e.Length!=0)throw new IOException("Ungültiger Verzeichniseintrag im ZIP.");
+                         Directory.CreateDirectory(dest);
+                         pins.Pin(dest);
+                         continue;
+                     }
+                     var directory=Path.GetDirectoryName(dest)!;
+                     Directory.CreateDirectory(directory);
+                     pins.Pin(directory);
+                     using var input=e.Open();
+                     staged.Add(dest,await WindowsSecurity.StagePayloadAsync(input,dest,e.Length));
+                 }
+                 target=Path.GetFullPath(Path.Combine(root,entry.FullName));
+             }
+             else
+             {
+                 state("Installer wird lokal abgesichert …");
+                 var name=Path.GetFileName(file);
+                 if(!ValidEntry(name))throw new IOException("Unsicherer Installer-Dateiname.");
+                 if(new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace<source.Length)
+                     throw new IOException("Nicht genug lokaler Speicher für die sichere Installation.");
+                 target=Path.Combine(root,name);
+                 staged.Add(target,await WindowsSecurity.StagePayloadAsync(source,target,source.Length));
+             }
+         }
+         // The same protected target stays locked during Authenticode validation,
+         // process creation and installer exit; archive companions are locked too.
+         if(!staged.ContainsKey(target)||!WindowsSecurity.SafeRegularFile(target))
+             throw new IOException("Vorbereiteter Installer nicht bestätigt.");
+         state("Digitale Signatur wird geprüft …");
+         WindowsSecurity.RequireInternetMark(target);
+         await WindowsSecurity.VerifyPublisherAsync(target);
+         CheckRunningBlackmagic();
+         if(!canStart())throw new OperationCanceledException("Launcher wird geschlossen.");
+         // Reject any additional files or reparse points introduced into the stage.
+         var directories=new Stack<string>();
+         directories.Push(root);
+         int count=0;
+         while(directories.Count>0)
+         {
+             var dir=directories.Pop();
+             if(!WindowsSecurity.SafeDirectory(dir))throw new IOException("Installer-Arbeitsordner wurde verändert.");
+             foreach(var path in Directory.EnumerateFileSystemEntries(dir))
+             {
+                 var attr=File.GetAttributes(path);
+                 if((attr&FileAttributes.ReparsePoint)!=0)throw new IOException("Installer-Arbeitsordner wurde verändert.");
+                 if((attr&FileAttributes.Directory)!=0)directories.Push(path);
+                 else if(!staged.ContainsKey(path))throw new IOException("Unerwartete Datei im Installer-Arbeitsordner.");
+                 else count++;
+             }
+         }
+         if(count!=staged.Count)throw new IOException("Installer-Arbeitsordner wurde verändert.");
+         WindowsSecurity.RequireInternetMark(target);
+         if(!canStart())throw new OperationCanceledException("Launcher wird geschlossen.");
+         state("Installation läuft …");
+         var msi=Path.GetExtension(target).Equals(".msi",StringComparison.OrdinalIgnoreCase);
+         var start=new ProcessStartInfo(msi?Path.Combine(Environment.SystemDirectory,"msiexec.exe"):target)
+         {UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(target)!};
+         if(msi){start.ArgumentList.Add("/i");start.ArgumentList.Add(target);start.ArgumentList.Add("/norestart");}
+         using var installer=Process.Start(start)??throw new IOException("Installer nicht gestartet.");
+         started=true;
+         await installer.WaitForExitAsync();
+         return installer.ExitCode;
+     }
+     finally
+     {
+         foreach(var handle in staged.Values)handle.Dispose();
+         pins.Dispose();
+         if(!started)DiscardUnstartedStage(root);
+     }
  }
 }

@@ -2,7 +2,7 @@ name: Build Blackmagic Launcher
 
 on:
   push:
-    branches: [master, windows]
+    branches: [master, windows, 'security/windows-*']
   workflow_dispatch:
 
 permissions:
@@ -16,10 +16,13 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
+
+      - name: Show SDK
+        run: dotnet --info
 
       - name: Build Windows x64
         run: >
@@ -41,6 +44,7 @@ jobs:
           Get-Content self-test.log
           Get-Content self-test-error.log
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          if (-not (Select-String -Path self-test.log -Pattern '^PASS Windows security update 1$' -Quiet)) { throw 'Windows security self-test did not complete' }
       - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
